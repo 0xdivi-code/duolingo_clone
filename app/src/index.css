@@ -1,0 +1,243 @@
+@import "tailwindcss";
+
+/* Design tokens sampled from observed Duolingo UI */
+@theme {
+  --color-feather: #58cc02;
+  --color-feather-shadow: #58a700;
+  --color-macaw: #1cb0f6;
+  --color-macaw-shadow: #1899d6;
+  --color-cardinal: #ff4b4b;
+  --color-cardinal-shadow: #ea2b2b;
+  --color-fox: #ff9600;
+  --color-bee: #ffc800;
+  --color-beetle: #ce82ff;
+  --color-eel: #4b4b4b;
+  --color-wolf: #777777;
+  --color-hare: #e5e5e5;
+  --color-polar: #f7f7f7;
+  --color-correct-bg: #d7ffb8;
+  --color-wrong-bg: #ffdfe0;
+
+  --font-sans: "Nunito", ui-rounded, "Segoe UI", system-ui, sans-serif;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: #ffffff;
+    color: var(--color-eel);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior-y: none;
+  }
+
+  button {
+    font-family: inherit;
+    cursor: pointer;
+  }
+
+  /* Hide scrollbars on the path but keep scrolling */
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+}
+
+/* ---------- Signature 3-D button ---------- */
+@layer components {
+  .btn-3d {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 1rem;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: white;
+    transition:
+      transform 60ms ease,
+      box-shadow 60ms ease,
+      filter 150ms ease;
+    box-shadow: 0 4px 0 var(--btn-shadow, var(--color-feather-shadow));
+    transform: translateY(0);
+    user-select: none;
+  }
+
+  .btn-3d:active:not(:disabled) {
+    transform: translateY(4px);
+    box-shadow: 0 0 0 var(--btn-shadow, var(--color-feather-shadow));
+  }
+
+  .btn-3d:disabled {
+    background: var(--color-hare) !important;
+    color: #afafaf !important;
+    box-shadow: none !important;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  .btn-green {
+    background: var(--color-feather);
+    --btn-shadow: var(--color-feather-shadow);
+  }
+  .btn-blue {
+    background: var(--color-macaw);
+    --btn-shadow: var(--color-macaw-shadow);
+  }
+  .btn-red {
+    background: var(--color-cardinal);
+    --btn-shadow: var(--color-cardinal-shadow);
+  }
+  .btn-white {
+    background: #fff;
+    color: var(--color-macaw);
+    --btn-shadow: var(--color-hare);
+    border: 2px solid var(--color-hare);
+  }
+
+  /* Word-bank / answer tiles */
+  .tile {
+    border-radius: 0.9rem;
+    border: 2px solid var(--color-hare);
+    border-bottom-width: 4px;
+    background: #fff;
+    padding: 0.55rem 0.85rem;
+    font-weight: 700;
+    color: var(--color-eel);
+    transition:
+      transform 80ms ease,
+      background 80ms ease,
+      border-color 80ms ease,
+      opacity 80ms ease;
+  }
+  .tile:active {
+    transform: translateY(2px);
+    border-bottom-width: 2px;
+  }
+  .tile-used {
+    opacity: 0.35;
+    background: var(--color-polar);
+    pointer-events: none;
+  }
+
+  /* Path node */
+  .node {
+    display: grid;
+    place-items: center;
+    border-radius: 9999px;
+    font-weight: 900;
+    isolation: isolate;
+  }
+  .node-locked {
+    background: var(--color-hare);
+    color: #afafaf;
+    box-shadow: 0 6px 0 #d4d4d4;
+  }
+  .node-active {
+    background: var(--color-feather);
+    color: #fff;
+    box-shadow: 0 7px 0 var(--color-feather-shadow);
+  }
+  .node-done {
+    background: var(--color-bee);
+    color: #fff;
+    box-shadow: 0 7px 0 #e5a400;
+  }
+}
+
+/* ---------- Motion ---------- */
+@keyframes pulse-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  70% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+}
+
+.pulse-ring::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 4px solid var(--color-feather);
+  animation: pulse-ring 1.8s ease-out infinite;
+  z-index: -1;
+}
+
+@keyframes slide-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+.animate-slide-up {
+  animation: slide-up 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes pop-in {
+  0% {
+    transform: scale(0.85);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.04);
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+.animate-pop {
+  animation: pop-in 180ms ease-out;
+}
+
+@keyframes shake {
+  10%,
+  90% {
+    transform: translateX(-2px);
+  }
+  20%,
+  80% {
+    transform: translateX(3px);
+  }
+  30%,
+  50%,
+  70% {
+    transform: translateX(-5px);
+  }
+  40%,
+  60% {
+    transform: translateX(5px);
+  }
+}
+.animate-shake {
+  animation: shake 380ms ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse-ring::after,
+  .animate-slide-up,
+  .animate-pop,
+  .animate-shake {
+    animation: none !important;
+  }
+}
