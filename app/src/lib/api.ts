@@ -17,21 +17,33 @@ import type {
  */
 let backendReachable: boolean | null = null
 
-export async function probeBackend(): Promise<boolean> {
-  if (backendReachable !== null) return backendReachable
+async function attemptProbe(): Promise<boolean> {
+  const ctrl = new AbortController()
+  const t = setTimeout(() => ctrl.abort(), 5000)
   try {
-    const ctrl = new AbortController()
-    const t = setTimeout(() => ctrl.abort(), 4000)
     const res = await fetch(`${SUPABASE_URL}/rest/v1/courses?select=id&limit=1`, {
       headers: { apikey: SUPABASE_KEY },
       signal: ctrl.signal,
     })
-    clearTimeout(t)
-    backendReachable = res.ok
+    return res.ok
   } catch {
-    backendReachable = false
+    return false
+  } finally {
+    clearTimeout(t)
   }
-  return backendReachable
+}
+
+export async function probeBackend(): Promise<boolean> {
+  if (backendReachable !== null) return backendReachable
+  // One retry: a single dropped request should not silently downgrade a
+  // signed-in user with real progress into the local demo store.
+  let ok = await attemptProbe()
+  if (!ok) {
+    await new Promise((r) => setTimeout(r, 600))
+    ok = await attemptProbe()
+  }
+  backendReachable = ok
+  return ok
 }
 
 export function isDemoMode(): boolean {
