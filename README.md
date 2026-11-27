@@ -25,9 +25,9 @@ satisfies this).
 
 **Learning path** — unit header bands, zig-zagging node column, three node
 states (locked / active with pulsing ring and `START` tab / completed with a
-checkmark), streak-gems-hearts top bar, icon bottom nav.
+checkmark), streak-and-XP top bar, and a profile entry point.
 
-**Lesson player** — segmented progress bar, heart counter, prompt, and the
+**Lesson player** — segmented progress bar, prompt, and the
 signature slide-up feedback bar (green for correct, red showing the correct
 solution). Supports five exercise types:
 
@@ -39,8 +39,11 @@ solution). Supports five exercise types:
 | `fill_blank` | sentence with a dashed blank, choose the word |
 | `match_pairs` | two columns, tap a pair; correct pairs lock green |
 
-**Economy** — hearts (5 max, −1 per wrong answer, +1 per 4h regenerated),
-XP (base per level + 5 for a clean run), gems, and calendar-day streaks.
+**Progress** — XP (base per level + 5 for a flawless run, 5 for a replay),
+calendar-day streaks, per-lesson best score, and course completion. There are
+**no hearts, lives, energy, timers or currencies**, and no shop. A wrong answer
+costs nothing: it shows the solution and offers "Try again" as many times as
+you like.
 
 ## Content
 
@@ -60,17 +63,20 @@ Project `duolingo-clone` (`lyawtqcgaphygcapkjgi`, eu-west-1). Ten tables:
 
 **Security posture**
 
-- RLS is on for every table. Content tables are read-only to `anon`; every user
-  table is scoped to `auth.uid() = user_id`.
-- The client can only **read** `user_stats` / `user_progress`. All mutations go
-  through `SECURITY DEFINER` RPCs: `start_lesson`, `submit_answer`,
-  `finish_lesson`, `refill_hearts`.
+- RLS is on for every table, and the default Supabase grants were revoked:
+  `anon` may read content only, `authenticated` may also read its own rows.
+  No table is writable by a client.
+- All mutations go through `SECURITY DEFINER` RPCs: `start_lesson`,
+  `submit_answer`, `finish_lesson`.
 - **Correct answers never reach the browser.** `submit_answer` compares the
-  answer server-side and returns only `{correct, expected, hearts}`.
-- Heart regeneration is computed in SQL from `hearts_updated_at`, so a tampered
-  client clock cannot grant hearts.
+  answer server-side and returns only `{correct, expected}`. The `exercises.payload`
+  column holding answer keys is not granted to clients at all; clients read a
+  generated `payload_public` projection instead.
 - Level locking is re-checked server-side; calling `start_lesson` on a locked
   level raises `level_locked` (verified).
+- `finish_lesson` is idempotent (`session_already_finished`) and refuses a
+  session where not every exercise was attempted (`lesson_incomplete`), so XP
+  cannot be claimed for an unplayed lesson.
 
 Verified by direct SQL: a second user's session sees **0** rows of the first
 user's stats and progress, while still seeing all 74 content exercises.
@@ -83,27 +89,38 @@ probes connectivity at boot:
 
 - **Backend reachable** → real auth (email + password), Postgres-backed
   progress, server-side grading.
-- **Backend unreachable** → a clearly-labelled demo mode backed by
-  `localStorage`, using the same rules mirrored in `src/lib/demo.ts`. A yellow
-  banner says so.
+- **Backend unreachable** → a clearly-labelled offline demo backed by
+  `localStorage`, driven by the same course content
+  (`src/lib/demoCourse.ts` is generated from `scripts/gen-seed.mjs`) and the
+  same rules (`src/lib/demo.ts` mirrors the SQL). A yellow banner states that
+  you are not signed in and nothing syncs; a **Try connecting again** button
+  re-probes instead of pinning the session to demo mode.
 
 Demo mode is not a security boundary and is never used when the backend
 answers.
 
 ## Verified
 
-- `tsc --noEmit` clean; `vite build` succeeds (465 kB JS / 134 kB gzipped).
-- All five exercise payload shapes validated (no duplicate options, correct
-  answers present in token banks).
-- SQL flow, executed as a real authenticated session: `start_lesson` →
-  correct answer (`true`) → wrong answer (`false`, heart −1) →
-  `finish_lesson` (10 XP, 2 gems, streak 1) → level 2 unlocked.
-- 18 assertions on the local game rules (hearts, XP, gems, streaks, regen).
+Run `npm test` (Vitest + jsdom) — 30 assertions covering the full learning loop,
+the grading/unlock rules, both startup modes, and responsive constraints.
+
+- `tsc --noEmit` clean; `vite build` succeeds (490 kB JS / 137 kB gzipped).
+- **Full lesson click-through in a real DOM**: open lesson → answer wrong →
+  "Correct solution" appears with no penalty → retry three times → answer
+  correctly → finish all 8 exercises → summary awards XP → back to path with
+  the next lesson unlocked → remount with the same storage and progress is
+  still there.
+- Backend SQL suite (`scripts/tests/backend-progression.sql`), executed as a
+  real authenticated session: unlocked/locked rules, unlimited wrong retries,
+  per-exercise mistake counting, double-finish rejection, practice XP on
+  replay, and `anon` being unable to read answers or call RPCs.
 
 ## Roadmap
 
-Out of scope for v1: leagues, friends, quests, shop, speaking exercises, more
-courses, guidebook content.
+Out of scope and therefore **not shown in the navigation**: leagues, friends,
+quests, shop, speaking exercises, more courses, guidebook content. The bottom
+nav was removed rather than left as dead buttons; the one real destination
+(Profile) is reachable from the avatar in the header.
 
 ## Notice
 

@@ -58,6 +58,7 @@ export interface Exercise {
   position: number
   type: ExerciseType
   prompt: string
+  /** Displayable payload only. Answer keys never reach the browser. */
   payload: Payload
 }
 
@@ -94,9 +95,6 @@ export interface Course {
 export interface UserStats {
   user_id: string
   total_xp: number
-  gems: number
-  hearts: number
-  hearts_updated_at: string
   current_streak: number
   longest_streak: number
   last_active_on: string | null
@@ -118,30 +116,47 @@ export type AnswerPayload =
 
 export interface GradeResult {
   correct: boolean
+  /** The solution to show after a wrong answer. Null for match_pairs. */
   expected: string | null
-  hearts: number
 }
 
 export interface FinishResult {
   xp_earned: number
-  gems_earned: number
+  base_xp: number
+  bonus_xp: number
+  /** True when an already-completed level was replayed. */
+  practice: boolean
   correct: number
   mistakes: number
+  score: number
   streak: number
   total_xp: number
 }
 
-/** A level is unlocked once the previous level in the unit is complete. */
+export interface StartResult {
+  session_id: string
+  exercise_count: number
+}
+
+/**
+ * A level opens when its predecessor is complete; the first level of a later
+ * unit opens when the previous unit is finished. There is no other gate: no
+ * currency, no timer, no lives. Mirrors public.assert_level_unlocked.
+ */
 export function isLevelUnlocked(
   unitIndex: number,
   levelIndex: number,
   units: Unit[],
   completed: Set<string>,
 ): boolean {
-  if (unitIndex === 0 && levelIndex === 0) return true
+  if (unitIndex <= 0 && levelIndex <= 0) return true
   const unit = units[unitIndex]
-  if (levelIndex > 0) return completed.has(unit.levels[levelIndex - 1].id)
-  // first level of a later unit: previous unit's last level must be done
+  if (!unit) return false
+  if (levelIndex > 0) {
+    const prev = unit.levels[levelIndex - 1]
+    return prev ? completed.has(prev.id) : false
+  }
   const prevUnit = units[unitIndex - 1]
+  if (!prevUnit || prevUnit.levels.length === 0) return false
   return completed.has(prevUnit.levels[prevUnit.levels.length - 1].id)
 }

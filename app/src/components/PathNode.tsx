@@ -4,21 +4,26 @@ export type NodeState = 'locked' | 'active' | 'done'
 
 /**
  * One circle on the learning path. Active nodes carry the pulsing ring and a
- * floating START tab, exactly as the observed reference shows.
+ * floating START tab. Completed nodes stay tappable — replaying a lesson is
+ * always allowed and pays practice XP.
  */
 export function PathNode({
   state,
   title,
   onClick,
   zig,
+  practice = false,
 }: {
   state: NodeState
   title: string
   onClick: () => void
   zig: 0 | 1 | 2
+  practice?: boolean
 }) {
   const size = state === 'active' ? 'size-24' : 'size-20'
-  const offset = zig === 0 ? 'translate-x-0' : zig === 1 ? 'translate-x-10' : '-translate-x-10'
+  const offset =
+    zig === 0 ? 'translate-x-0' : zig === 1 ? 'translate-x-8 sm:translate-x-12' : '-translate-x-8 sm:-translate-x-12'
+  const locked = state === 'locked'
 
   return (
     <div className={`flex flex-col items-center ${offset}`}>
@@ -30,29 +35,31 @@ export function PathNode({
         )}
         <button
           onClick={onClick}
-          disabled={state === 'locked'}
-          aria-label={`${title}${state === 'locked' ? ' (locked)' : ''}`}
+          disabled={locked}
+          aria-label={`${title}${locked ? ' — locked' : practice ? ' — replay' : ''}`}
+          aria-disabled={locked}
           className={
             'node relative ' +
             size +
             ' ' +
-            (state === 'locked'
-              ? 'node-locked'
+            (locked
+              ? 'node-locked cursor-not-allowed'
               : state === 'active'
                 ? 'node-active pulse-ring'
                 : 'node-done')
           }
         >
-          {state === 'done' ? (
-            <CheckIcon />
-          ) : state === 'locked' ? (
-            <LockIcon />
-          ) : (
-            <StarIcon />
-          )}
+          {state === 'done' ? <CheckIcon className="size-9" /> : locked ? <LockIcon /> : <StarIcon />}
         </button>
       </div>
-      <span className="mt-3 text-xs font-bold text-wolf">{title}</span>
+      <span
+        className={
+          'mt-3 max-w-32 text-center text-xs font-bold ' +
+          (locked ? 'text-[#afafaf]' : 'text-wolf')
+        }
+      >
+        {title}
+      </span>
     </div>
   )
 }

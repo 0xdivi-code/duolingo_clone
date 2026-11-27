@@ -1,136 +1,222 @@
 /**
- * Local fallback used ONLY when Supabase is unreachable from the current
- * origin (e.g. this sandbox blocks outbound TLS to *.supabase.co). It mirrors
- * the server rules in `public.submit_answer` / `finish_lesson` so the UI can be
- * demonstrated end to end without network access.
+ * Offline demo store.
  *
- * This is NOT a security boundary. With Supabase reachable, every grading and
- * progression decision happens in Postgres; nothing here is consulted.
+ * Used only when the Supabase REST endpoint is unreachable from the current
+ * origin. It is a local stand-in, not a security boundary: every rule here
+ * mirrors public.submit_answer / public.finish_lesson so the demo behaves the
+ * same as the real backend.
+ *
+ * Progress lives in localStorage under a key that is separate from anything
+ * auth-related, so demo data can never be written into a signed-in account's
+ * rows (those are only ever written by the RPCs in Postgres).
  */
+import { DEMO_UNITS, type DemoExercise } from './demoCourse'
+import type { AnswerPayload, GradeResult, FinishResult } from './types'
 
-export interface DemoStats {
-  total_xp: number
-  gems: number
-  hearts: number
-  hearts_updated_at: number
-  current_streak: number
-  longest_streak: number
-  last_active_on: string | null
+const STORAGE_KEY = 'lingo-demo-v2'
+const LEGACY_KEY = 'lingo-demo-v1'
+
+export interface DemoLevelProgress {
+  completedAt: string
+  bestScore: number
+  sessions: number
 }
 
-const KEY = 'lingo-demo-v1'
-
-interface DemoState {
-  stats: DemoStats
-  completed: string[]
+export interface DemoState {
+  totalXp: number
+  currentStreak: number
+  longestStreak: number
+  lastActiveOn: string | null
+  completed: Record<string, DemoLevelProgress>
   dailyXp: Record<string, number>
 }
 
-const fresh = (): DemoState => ({
-  stats: {
-    total_xp: 0,
-    gems: 500,
-    hearts: 5,
-    hearts_updated_at: Date.now(),
-    current_streak: 0,
-    longest_streak: 0,
-    last_active_on: null,
-  },
-  completed: [],
+const empty = (): DemoState => ({
+  totalXp: 0,
+  currentStreak: 0,
+  longestStreak: 0,
+  lastActiveOn: null,
+  completed: {},
   dailyXp: {},
 })
 
-function read(): DemoState {
+const today = () => new Date().toISOString().slice(0, 10)
+const yesterday = () => new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)
+
+function migrateLegacy(): DemoState {
+  const next = empty()
   try {
-    const raw = localStorage.getItem(KEY)
-    if (!raw) return fresh()
-    const parsed = JSON.parse(raw) as DemoState
-    return { ...fresh(), ...parsed }
+    const raw = localStorage.getItem(LEGACY_KEY)
+    if (!raw) return next
+    const old = JSON.parse(raw) as {
+      stats?: { total_xp?: number; current_streak?: number; longest_streak?: number; last_active_on?: string | null }
+      completed?: string[]
+    }
+    next.totalXp = old.stats?.total_xp ?? 0
+    next.currentStreak = old.stats?.current_streak ?? 0
+    next.longestStreak = old.stats?.longest_streak ?? 0
+    next.lastActiveOn = old.stats?.last_active_on ?? null
+    for (const id of old.completed ?? []) {
+      next.completed[id] = { completedAt: new Date().toISOString(), bestScore: 0, sessions: 1 }
+    }
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+    localStorage.removeItem(LEGACY_KEY)
   } catch {
-    return fresh()
+    /* corrupt legacy payload: start clean rather than break the app */
+  }
+  return next
+}
+
+function read(): DemoState {
+  if (typeof localStorage === 'undefined') return empty()
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (!raw) return migrateLegacy()
+    const parsed = JSON.parse(raw) as Partial<DemoState>
+    return {
+      ...empty(),
+      ...parsed,
+      completed: parsed.completed ?? {},
+      dailyXp: parsed.dailyXp ?? {},
+    }
+  } catch {
+    return empty()
   }
 }
 
-function write(s: DemoState) {
-  localStorage.setItem(KEY, JSON.stringify(s))
+function write(state: DemoState) {
+  if (typeof localStorage === 'undefined') return
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+  } catch {
+    /* quota or private mode: progress stays in memory for this session */
+  }
 }
 
-/** 1 heart per 4 hours, capped at 5 — same rule as the SQL helper. */
-export function demoHearts(stats: DemoStats): number {
-  const regen = Math.floor((Date.now() - stats.hearts_updated_at) / (4 * 60 * 60 * 1000))
-  return Math.min(5, stats.hearts + Math.max(0, regen))
+// ---------------------------------------------------------------------------
+// Content lookup
+// ---------------------------------------------------------------------------
+
+export function demoLevels() {
+  return DEMO_UNITS.flatMap((u) => u.levels)
 }
+
+export function findDemoLevel(levelId: string) {
+  for (const u of DEMO_UNITS) for (const l of u.levels) if (l.id === levelId) return l
+  return null
+}
+
+export function findDemoExercise(levelId: string, exerciseId: string): DemoExercise | null {
+  const level = findDemoLevel(levelId)
+  return level?.exercises.find((e) => e.id === exerciseId) ?? null
+}
+
+// ---------------------------------------------------------------------------
+// Grading — same rules as public.submit_answer
+// ---------------------------------------------------------------------------
+
+type AnswerKeys = {
+  answer?: string[]
+  answerText?: string
+  correctId?: string
+  correctText?: string
+  pairs?: { id: string }[]
+}
+
+export function gradeDemo(exercise: DemoExercise, answer: AnswerPayload): GradeResult {
+  const keys = exercise.payload as AnswerKeys
+
+  if (exercise.type === 'translate_tiles' || exercise.type === 'listen_type') {
+    const tokens = (answer as { tokens: string[] }).tokens ?? []
+    const correct =
+      tokens.length === (keys.answer?.length ?? 0) &&
+      tokens.every((t, i) => t === keys.answer?.[i])
+    return { correct, expected: keys.answerText ?? null }
+  }
+
+  if (exercise.type === 'match_pairs') {
+    const given = (answer as { pairs: { id: string }[] }).pairs ?? []
+    const expectedIds = new Set((keys.pairs ?? []).map((p) => p.id))
+    const correct =
+      given.length === expectedIds.size &&
+      given.every((p) => expectedIds.has(p.id)) &&
+      new Set(given.map((p) => p.id)).size === given.length
+    return { correct, expected: null }
+  }
+
+  const optionId = (answer as { optionId: string }).optionId
+  return { correct: optionId === keys.correctId, expected: keys.correctText ?? null }
+}
+
+// ---------------------------------------------------------------------------
+// Store
+// ---------------------------------------------------------------------------
 
 export const demo = {
-  stats(): DemoStats {
-    const s = read()
-    const h = demoHearts(s.stats)
-    if (h !== s.stats.hearts) {
-      s.stats = { ...s.stats, hearts: h, hearts_updated_at: h >= 5 ? Date.now() : s.stats.hearts_updated_at }
-      write(s)
-    }
-    return s.stats
+  read,
+
+  reset() {
+    localStorage.removeItem(STORAGE_KEY)
+    localStorage.removeItem(LEGACY_KEY)
   },
 
-  completed(): Set<string> {
-    return new Set(read().completed)
-  },
+  /**
+   * XP and completion. Mirrors public.finish_lesson:
+   *  - every exercise must have been attempted at least once
+   *  - first completion pays base + flawless bonus
+   *  - a replay pays a flat 5 practice XP
+   */
+  finish(args: {
+    levelId: string
+    xpReward: number
+    correct: number
+    mistakes: number
+    attempted: number
+    total: number
+  }): FinishResult {
+    const { levelId, xpReward, correct, mistakes, attempted, total } = args
 
-  start(): { hearts: number } {
-    const st = demo.stats()
-    if (demoHearts(st) <= 0) throw new Error('You are out of hearts.')
-    return { hearts: demoHearts(st) }
-  },
-
-  grade(isCorrect: boolean, expected: string | null) {
-    const s = read()
-    if (!isCorrect) {
-      s.stats.hearts = Math.max(0, demoHearts(s.stats) - 1)
-      s.stats.hearts_updated_at = Date.now()
-      write(s)
-    }
-    return { correct: isCorrect, expected, hearts: demoHearts(s.stats) }
-  },
-
-  finish(levelId: string, xpReward: number, correct: number, mistakes: number) {
-    const s = read()
-    const today = new Date().toISOString().slice(0, 10)
-    const xp = xpReward + (mistakes === 0 ? 5 : 0)
-    const gems = mistakes === 0 ? 5 : 2
-
-    // streak: same calendar-day rules as finish_lesson
-    let streak = s.stats.current_streak
-    const last = s.stats.last_active_on
-    if (!last) streak = 1
-    else if (last === today) streak = streak || 1
-    else {
-      const y = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)
-      streak = last === y ? streak + 1 : 1
+    if (total > 0 && attempted < total) {
+      throw new Error('lesson_incomplete')
     }
 
-    s.stats = {
-      ...s.stats,
-      total_xp: s.stats.total_xp + xp,
-      gems: s.stats.gems + gems,
-      current_streak: streak,
-      longest_streak: Math.max(s.stats.longest_streak, streak),
-      last_active_on: today,
+    const state = read()
+    const existing = state.completed[levelId]
+    const practice = Boolean(existing)
+    const bonus = mistakes === 0 ? 5 : 0
+    const xp = practice ? 5 : xpReward + bonus
+    const score =
+      total === 0 ? 100 : Math.max(0, Math.round((100 * Math.min(correct, total)) / total))
+
+    const day = today()
+    let streak = state.currentStreak
+    if (!state.lastActiveOn) streak = 1
+    else if (state.lastActiveOn === day) streak = Math.max(streak, 1)
+    else if (state.lastActiveOn === yesterday()) streak += 1
+    else streak = 1
+
+    state.totalXp += xp
+    state.currentStreak = streak
+    state.longestStreak = Math.max(state.longestStreak, streak)
+    state.lastActiveOn = day
+    state.dailyXp[day] = (state.dailyXp[day] ?? 0) + xp
+    state.completed[levelId] = {
+      completedAt: new Date().toISOString(),
+      bestScore: Math.max(existing?.bestScore ?? 0, score),
+      sessions: (existing?.sessions ?? 0) + 1,
     }
-    if (!s.completed.includes(levelId)) s.completed.push(levelId)
-    s.dailyXp[today] = (s.dailyXp[today] ?? 0) + xp
-    write(s)
+    write(state)
 
     return {
       xp_earned: xp,
-      gems_earned: gems,
+      base_xp: practice ? 5 : xpReward,
+      bonus_xp: practice ? 0 : bonus,
+      practice,
       correct,
       mistakes,
+      score,
       streak,
-      total_xp: s.stats.total_xp,
+      total_xp: state.totalXp,
     }
-  },
-
-  reset() {
-    localStorage.removeItem(KEY)
   },
 }

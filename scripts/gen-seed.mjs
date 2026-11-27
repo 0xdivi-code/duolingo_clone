@@ -157,11 +157,18 @@ const ranges = {
   l0:[0,1], l1:[1,2], l2:[2,3], l3:[3,4], l4:[4,5], l5:[5,6], l6:[6,7], l7:[7,8],
 };
 
-const which = process.argv[2] ?? "all";
-const range = ranges[which];
-if (!range) {
-  console.error(`unknown selector: ${which}. use one of ${Object.keys(ranges).join(", ")}`);
-  process.exit(1);
+// The course outline is also consumed by scripts/gen-demo-course.mjs so that
+// the offline demo renders exactly the same exercises as the seeded backend.
+export { plan };
+
+const isCli = process.argv[1] && import.meta.url === `file://${process.argv[1]}`;
+if (isCli) {
+  const which = process.argv[2] ?? "all";
+  const range = ranges[which];
+  if (!range) {
+    console.error(`unknown selector: ${which}. use one of ${Object.keys(ranges).join(", ")}`);
+    process.exit(1);
+  }
+  const [from, to] = range;
+  console.log(wrap(plan.slice(from, to).map(levelStmt)));
 }
-const [from, to] = range;
-console.log(wrap(plan.slice(from, to).map(levelStmt)));

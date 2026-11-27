@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { TranslatePayload } from '../../lib/types'
 
 /**
@@ -26,10 +26,21 @@ export function TranslateTiles({
       ;[arr[i], arr[j]] = [arr[j], arr[i]]
     }
     return arr
-  }, [payload, resetKey])
+  }, [payload])
 
   const [picked, setPicked] = useState<string[]>([])
   const used = new Set(picked)
+
+  // A retry (or moving to the next exercise) must clear the answer strip.
+  // Without this the tapped words stay consumed and the exercise cannot be
+  // answered again.
+  const lastReset = useRef(resetKey)
+  useEffect(() => {
+    if (lastReset.current === resetKey) return
+    lastReset.current = resetKey
+    setPicked([])
+    onAnswer([])
+  }, [resetKey, onAnswer])
 
   const add = (id: string) => {
     if (disabled) return
@@ -71,6 +82,7 @@ export function TranslateTiles({
               className="tile animate-pop"
               onClick={() => remove(id)}
               disabled={disabled}
+              aria-label={`Remove ${payload.tokens.find((t) => t.id === id)?.text ?? ''}`}
             >
               {payload.tokens.find((t) => t.id === id)?.text}
             </button>
